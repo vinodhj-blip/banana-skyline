@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Banana Skyline</title>
-<meta name="claude:search" content="A turn-based artillery game for a phone. Two giant gorillas on a city skyline at sunset throw exploding bananas by setting elevation and speed. Each hit costs 10% life and each miss blows a chunk out of the buildings. Bananas come in three random sizes and weights, green, yellow and purple, and wind bends their flight. A rare lollipop restores life if you catch it. One player against the computer or two players sharing a device. Similar to the classic Gorillas BASIC game.">
+<meta name="claude:search" content="A turn-based artillery game for a phone. Two giant gorillas on a city skyline at sunset throw exploding bananas by setting elevation and speed. Each hit costs 10% life and each miss blows a chunk out of the buildings. A new skyline rises every turn, sometimes with towers that block the way. Bananas come in three random sizes and weights, green, yellow and purple, and wind bends their flight. A rare lollipop restores life if you catch it. One player against the computer or two players sharing a device. Similar to the classic Gorillas BASIC game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#4a1526">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -134,7 +134,7 @@ const store={get(k){try{return JSON.parse(localStorage.getItem('bs.'+k))}catch{r
 
 let prefs=Object.assign({level:1,wind:1,sound:1},store.get('prefs'));
 let S=null;            // saved game: seed, holes, gorillas, turn, wind
-let phase='menu', shot=null, fx=[], trail=[[],[]], shake=0, now=0, timer=0, next=null, menuOpen=true;
+let phase='menu', shot=null, fx=[], trail=[[],[]], shake=0, now=0, timer=0, next=null, rise=1, menuOpen=true;
 const anim=[{t:9,hit:9,eat:9},{t:9,hit:9,eat:9}];
 
 /* ---------- city ---------- */
@@ -148,7 +148,9 @@ function city(seed){
   add(12-x,150+r()*200|0);
   add(126,190+r()*110|0,1);
   const n=5, a=x, tot=502-x; let ws=[...Array(n)].map(()=>.8+r()*.5), s=ws.reduce((p,q)=>p+q);
-  ws.forEach((w,i)=>add(i===n-1?a+tot-x:w/s*tot|0,150+r()*235|0));
+  // Most turns raise one or two towers between the gorillas, tall enough to block a flat throw.
+  const t=r(), t1=t<.75?r()*n|0:-1, t2=t<.3?r()*n|0:-1;
+  ws.forEach((w,i)=>add(i===n-1?a+tot-x:w/s*tot|0,i===t1||i===t2?400+r()*100|0:150+r()*235|0));
   add(126,190+r()*110|0,1);
   while(x<X0+WW)add(70+r()*50|0,150+r()*220|0);
   return out;
@@ -186,7 +188,7 @@ function cut(h){
     for(let i=0;i<26;i++){const a=i/26*6.2832,k=r*(.94+q()*.12);p.lineTo(x+Math.cos(a)*k,y+Math.sin(a)*k)}p.closePath();
     tx.globalCompositeOperation='source-atop';tx.lineJoin='round';
     tx.strokeStyle='#1d071199';tx.lineWidth=16;tx.stroke(p);tx.strokeStyle='#1d0711';tx.lineWidth=7;tx.stroke(p);
-    tx.globalCompositeOperation='destination-out';tx.fill(p);
+    tx.globalCompositeOperation='destination-out';tx.fillStyle='#000';tx.fill(p);
     for(let j=Math.max(0,y-r|0);j<Math.min(H,y+r);j++){const w=Math.sqrt(Math.max(0,r*r-(j-y)**2));
       const a=clamp(x-w-X0|0,0,WW),b=clamp(x+w-X0|0,0,WW);mask.fill(0,j*WW+a,j*WW+b)}
   }else{
@@ -217,14 +219,17 @@ function planPop(i){ // lean into the wind by just enough that it blows back
   const a=90+Math.atan(S.wind*dirOf(i)*KW*BAN[POP].wind/G)*180/Math.PI;
   return[clamp(Math.round(a+gauss()*[7,4,1.5][S.level]),45,135),60+Math.random()*12|0];
 }
-function plan(i){ // computer: search for a real solution, then add human-like error
-  let good=[],best=null,bd=1e9;
-  for(let a=30;a<=82;a+=4)for(let s=25;s<=100;s+=1.5){
+// Settings that work this turn (a direct hit, or a catch for a lollipop); stops after max.
+function shots(i,max=1e9){
+  const out=[],pop=S.ban===POP,want=pop?i:1-i;
+  for(let a=pop?60:84;a>=30&&a<=120;a+=pop?2:-3)for(let s=pop?60:24;s<=(pop?72:100);s+=pop?4:2){
     const p=launch(i,a,s);let e;while(!(e=step(p)));
-    if(e.who===1-i)good.push([a,s]);
-    else if(e.who!==i){const d=Math.hypot(p.x-S.g[1-i].x,p.y-S.g[1-i].y+60);if(d<bd){bd=d;best=[a,s]}}
+    if(e.who===want&&out.push([a,s])>=max)return out;
   }
-  let [a,s]=best||[60,60];
+  return out;
+}
+function plan(i){ // computer: search for a real solution, then add human-like error
+  const good=shots(i);let[a,s]=[60,60];
   if(good.length){const pick=good[Math.random()*good.length|0][0],same=good.filter(g=>g[0]===pick);[a,s]=same[same.length>>1]}
   const k=[8,4.6,1.9][S.level]*(good.length?1:.4);
   return[clamp(Math.round(a+gauss()*k*.35),0,90),clamp(Math.round(s+gauss()*k),10,100)];
@@ -233,11 +238,17 @@ const names=()=>S.mode===1?['You','Computer']:['Player 1','Player 2'];
 const aim=()=>S.ban===POP?S.pop:S.g[S.turn];
 const cpu=()=>S.mode===1&&S.turn===1;
 // A lollipop turn only comes up when that gorilla has life to regain. It has its own aim, so the banana settings survive.
-function deal(){S.ban=S.g[S.turn].hp<100&&Math.random()<POPCHANCE?POP:Math.random()*3|0;S.pop={ang:90,spd:70};S.wind=S.windy?Math.round((Math.random()*2-1)*10):0}
+function deal(){
+  S.ban=S.g[S.turn].hp<100&&Math.random()<POPCHANCE?POP:Math.random()*3|0;S.pop={ang:90,spd:70};
+  S.wind=S.windy?Math.round((Math.random()*2-1)*10):0;
+  // Damage never carries over, so a city with no way through would waste the turn: draw another.
+  for(let k=0;k<25;k++){S.seed=Math.random()*1e9|0;S.holes=[];S.city=2;stand();buildCity();if(shots(S.turn,4).length>=4)break}
+  rise=calm?1:0;
+}
+function stand(){const c=city(S.seed).filter(b=>b.g);S.g.forEach((g,i)=>{g.y=H-c[i].h;g.x=c[i].x+c[i].w/2})}
 function newGame(mode){
-  S={v:1,seed:Math.random()*1e9|0,holes:[],mode,level:prefs.level,windy:prefs.wind,turn:mode===1?0:Math.random()*2|0,wind:0,throws:[0,0],
+  S={v:1,seed:0,holes:[],mode,level:prefs.level,windy:prefs.wind,turn:mode===1?0:Math.random()*2|0,wind:0,throws:[0,0],
      g:[{x:75,y:0,hp:100,ang:50,spd:60},{x:565,y:0,hp:100,ang:50,spd:60}]};
-  const c=city(S.seed).filter(b=>b.g);S.g.forEach((g,i)=>{g.y=H-c[i].h;g.x=c[i].x+c[i].w/2});
   deal();open();
 }
 function open(){buildCity();trail=[[],[]];fx=[];shot=null;anim.forEach(a=>{a.t=a.hit=a.eat=9});setMenu(false);$('over').hidden=true;beginTurn()}
@@ -249,7 +260,7 @@ function beginTurn(){
 }
 function toss(){
   const g=aim();S.throws[S.turn]++;phase='fly';anim[S.turn].t=0;shot=launch(S.turn,g.ang,g.spd);
-  if(!shot.b.pop){trail[S.turn]=[];trail[S.turn].c=shot.b.c}sfx('throw');ui();
+  if(!shot.b.pop){trail[S.turn]=[];trail[S.turn].c=shot.b.c;trail[S.turn].x=shot.x;trail[S.turn].y=shot.y}sfx('throw');ui();
 }
 function land(e){
   const x=shot.x,y=shot.y,i=shot.i,b=shot.b;shot=null;phase='boom';
@@ -400,9 +411,10 @@ function draw(){
   const c=cx;c.setTransform(1,0,0,1,0,0);c.drawImage(sky,0,0);
   const q=shake>0?shake*18:0;c.setTransform(dpr*sc,0,0,dpr*sc,(ox+(Math.random()-.5)*q)*dpr,(oy+(Math.random()-.5)*q)*dpr);
   if(!S)return;
+  if(rise<1)c.translate(0,300*(1-rise)**3); // the new city slides up into place
   c.drawImage(ter,X0,0,WW,H);
   const aiming=!menuOpen&&(phase==='aim'||phase==='think');
-  if(aiming&&trail[S.turn].length){c.fillStyle=trail[S.turn].c;c.strokeStyle='#4a1526';c.lineWidth=1.4;for(const p of trail[S.turn]){c.beginPath();c.arc(p[0],p[1],3,0,7);c.fill();c.stroke()}}
+  if(aiming&&trail[S.turn].length){c.fillStyle=trail[S.turn].c;c.strokeStyle='#4a1526';c.lineWidth=1.4;const T=trail[S.turn],h=handOf(S.turn);for(const p of T){c.beginPath();c.arc(p[0]+h.x-T.x,p[1]+h.y-T.y,3,0,7);c.fill();c.stroke()}}
   S.g.forEach((g,i)=>gorilla(c,i,g.x,g.y,{...anim[i],ban:BAN[S.ban],hold:(aiming||menuOpen)&&S.turn===i&&g.hp>0,win:phase==='over'&&S.win===i,dead:g.hp<=0&&phase==='over'}));
   if(aiming){const g=aim(),h=handOf(S.turn),d=dirOf(S.turn),a=g.ang*Math.PI/180,l=26+g.spd*.7,ux=Math.cos(a)*d,uy=-Math.sin(a),k=S.ban===POP?44:22,x=h.x+ux*k,y=h.y-10+uy*k,X=x+ux*l,Y=y+uy*l;
     for(const[w,f]of[[9,'#fff1d6'],[5,COL[S.turn]]]){c.strokeStyle=f;c.lineWidth=w;c.lineCap=c.lineJoin='round';c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.moveTo(X-ux*12-uy*9,Y-uy*12+ux*9);c.lineTo(X,Y);c.lineTo(X-ux*12+uy*9,Y-uy*12-ux*9);c.stroke()}}
@@ -418,7 +430,7 @@ function draw(){
 }
 let prev=0,acc=0;
 function update(dt){
-  now+=dt;shake=Math.max(0,shake-dt);anim.forEach(a=>{a.t+=dt;a.hit+=dt;a.eat+=dt});
+  now+=dt;rise=Math.min(1,rise+dt/.5);shake=Math.max(0,shake-dt);anim.forEach(a=>{a.t+=dt;a.hit+=dt;a.eat+=dt});
   fx=fx.filter(f=>(f.t+=dt)<f.life);for(const f of fx)if(f.vx!=null){f.vy+=(f.k==='bit'?420:-20)*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;if(f.k==='puff'){f.vx*=.94;f.vy*=.94}}
   if(menuOpen)return;
   if(phase==='fly'){acc+=dt;while(acc>=DT&&shot){acc-=DT;const e=step(shot);if(!e&&!shot.b.pop&&Math.round(shot.t/DT)%13===0)trail[shot.i].push([shot.x,shot.y]);
@@ -465,7 +477,7 @@ $('p1').onclick=()=>{audio();newGame(1)};$('p2').onclick=()=>{audio();newGame(2)
 $('again').onclick=()=>{audio();newGame(S.mode)};
 $('resume').onclick=()=>{audio();if(phase!=='menu'&&phase!=='over')setMenu(false);else load(store.get('game'))};
 function valid(g){return g&&g.v===1&&Array.isArray(g.holes)&&g.g?.length===2&&g.g.every(q=>q.hp>0)}
-function load(g){if(!valid(g))return false;S=g;if(!BAN[S.ban])S.ban=1;S.pop=S.pop||{ang:90,spd:70};open();return true}
+function load(g){if(!valid(g))return false;S=g;if(!BAN[S.ban])S.ban=1;S.pop=S.pop||{ang:90,spd:70};if(S.city!==2)deal();open();return true}
 function segs(){for(const[id,k]of[['lvl','level'],['wnd','wind']])$(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===prefs[k]));$('snd').textContent=prefs.sound?'Mute':'Unmute'}
 for(const[id,k]of[['lvl','level'],['wnd','wind']])$(id).onclick=e=>{const b=e.target.closest('button');if(b){prefs[k]=+b.dataset.v;store.set('prefs',prefs);segs()}};
 $('snd').onclick=()=>{prefs.sound=prefs.sound?0:1;store.set('prefs',prefs);segs();audio()};
@@ -476,9 +488,8 @@ function start(d){
   if(d&&d.game&&load(d.game)){requestAnimationFrame(frame);return}
   // a quiet city behind the title
   if(!valid(store.get('game')))store.set('game',null);
-  S={v:1,ban:1,seed:20,holes:[[262,300,38],[330,410,38]],mode:1,turn:0,wind:4,level:1,windy:1,throws:[0,0],g:[{x:75,y:0,hp:100,ang:50,spd:60},{x:565,y:0,hp:100,ang:50,spd:60}]};
-  const c=city(S.seed).filter(b=>b.g);S.g.forEach((g,i)=>{g.y=H-c[i].h;g.x=c[i].x+c[i].w/2});
-  buildCity();ui();showMenu();requestAnimationFrame(frame);
+  S={v:1,ban:1,seed:65,holes:[[269,359,38],[387,313,38]],mode:1,turn:0,wind:4,level:1,windy:1,throws:[0,0],g:[{x:75,y:0,hp:100,ang:50,spd:60},{x:565,y:0,hp:100,ang:50,spd:60}]};
+  stand();buildCity();ui();showMenu();requestAnimationFrame(frame);
 }
 const hot=window.claude?.hot;
 // The saved copy is always from the start of a turn, so a reload never lands mid-throw.
@@ -486,7 +497,7 @@ hot?.snapshot?.(()=>({game:menuOpen?null:store.get('game')}));
 if(hot?.ready)hot.ready(start);else start(hot?.data??{});
 if('serviceWorker'in navigator&&window.top===window&&/github\.io$|^localhost$/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(location.hostname==='localhost')window.__t={ // test hook
- BAN,planPop,deal,aim,get S(){return S},get phase(){return phase},plan,launch,step,update,newGame,gorilla,rng};
+ BAN,planPop,deal,aim,shots,solid,city,tx,get S(){return S},get phase(){return phase},plan,launch,step,update,newGame,gorilla,rng};
 }
 </script>
 </body>

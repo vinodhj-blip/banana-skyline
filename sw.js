@@ -1,5 +1,5 @@
 // Serves the game from the phone; refreshes the saved copy whenever there is a connection.
-const C='banana-skyline-v3',F=['./','index.html','manifest.webmanifest','icon-180.png','icon-512.png'];
+const C='banana-skyline-v4',F=['./','index.html','manifest.webmanifest','icon-180.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('banana-skyline-')&&n!==C).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

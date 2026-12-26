@@ -1,6 +1,6 @@
 # Banana Skyline
 
-Two giant gorillas on a city skyline throw exploding bananas at each other. Set your elevation and speed, allow for the wind and the banana's weight, and land ten hits to win. One or two players, and it works offline.
+Two giant gorillas on a city skyline throw exploding bananas at each other. Set your elevation and speed, allow for the wind and the banana's weight, and land ten hits to win. A new skyline rises every turn, sometimes with towers that block the way. One or two players, and it works offline.
 
 ## Install on an iPhone
 
